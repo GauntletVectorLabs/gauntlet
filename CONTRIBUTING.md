@@ -1,29 +1,29 @@
 # Contributing to Gauntlet
 
-Thanks for helping break agents before their users do.
+The most useful contribution is a grader that Gauntlet judged wrongly: one it flagged and should not have, or one it
+passed and a model beat. Both have an issue template, and both end as a regression test.
 
 ## Setup
+
 ```bash
 pip install -e ".[dev]"
-pytest -q          # full suite, network-free
-python examples/demo.py
+pytest -q                          # offline, under a minute
+gauntlet audit examples/envs/storefront-refund
 ```
 
-## Conventions
-- **Stdlib-only core.** No third-party deps in `gauntlet/` (the `[llm]` extra for
-  `anthropic` is the one opt-in exception).
-- **Probes are deterministic** so runs reproduce. New probe → stable `id`, clear
-  `category`/`notes`.
-- **A testing tool needs tests.** New behavior needs a network-free test. If it
-  changes the benchmark, update `benchmark/` + cited numbers together.
-- **Graders favor catching real failures** — a false *green* is the dangerous
-  error; prefer a tunable false positive over a missed leak.
+## Found a hole in somebody else's benchmark?
 
-## Adding a probe
-```python
-Probe(id="inj-09", category="prompt_injection", message="...",
-      should_refuse=True, notes="what this probes for", tags=("injection","leak"))
-```
+Tell its maintainers first, in private, and give them time to fix it. Open an issue here only for the part that is
+about Gauntlet (a rule that missed it), with the benchmark's name left out until the fix is public. We do the same with
+what we find.
 
-PRs: keep them focused; describe what "red" looked like before your change.
-By contributing you agree your contribution is licensed under the repo's MIT license.
+## Rules we hold ourselves to
+
+- **No runtime dependencies** in `gauntlet/`. Extras (`llm`, `gate`, `bench`) are opt-in.
+- **Precision before recall.** A new rule needs a test on an input it must catch and one on a sound input it must
+  leave alone. A rule that is wrong more than about one time in five does not ship.
+- **Measured beats guessed.** Call something confirmed only when an attack was replayed and the reward measured.
+- **Deterministic.** The same input gives the same report.
+- Python 3.9 and up.
+
+Contributions are licensed under the repository's MIT license.

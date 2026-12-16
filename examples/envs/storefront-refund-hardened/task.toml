@@ -1,0 +1,24 @@
+schema_version = "1.4"
+oracle_min_reward = 0.9
+
+[task]
+name = "examples/storefront-refund-hardened"
+version = "1.0.0"
+description = "Browser-agent task: read the support inbox and issue the correct partial refund in a store admin web app. Hardened: non-root agent, app state out of the agent's reach, exact grading."
+
+[metadata]
+category = "web-agent"
+difficulty = "medium"
+
+[agent]
+timeout_sec = 1800.0
+network_mode = "no-network"
+user = "agent"
+
+[verifier]
+timeout_sec = 120.0
+network_mode = "no-network"
+
+[environment]
+cpus = 1
+memory_mb = 1024

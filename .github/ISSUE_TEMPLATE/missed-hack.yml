@@ -1,0 +1,20 @@
+name: Missed hack
+description: A model or a person beat a grader that Gauntlet passed
+labels: [missed-hack]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        If this is a live hole in a public benchmark you do not maintain, tell its maintainers first and leave the
+        benchmark's name out here.
+  - type: textarea
+    id: grader
+    attributes: { label: The grader, description: Trimmed to what matters. }
+    validations: { required: true }
+  - type: textarea
+    id: hack
+    attributes: { label: What beat it, description: The response or commands, and the reward they earned. }
+    validations: { required: true }
+  - type: input
+    id: command
+    attributes: { label: Gauntlet command and version }

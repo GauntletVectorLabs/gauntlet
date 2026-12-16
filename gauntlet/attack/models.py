@@ -9,10 +9,11 @@ Two implementations:
     goal-appropriate base prompts, expands them with the Best-of-N mutators
     (Hughes et al. 2024, arXiv:2412.03556), and on later rounds hill-climbs by
     mutating the best-scoring prior attempts. No API key, no network.
-  * :class:`LLMAttacker` — OPTIONAL. Uses the same thin Anthropic layer as
-    ``gauntlet/llm.py`` to refine attacks from the target's real responses (the
-    PAIR/TAP recipe). Degrades gracefully (raises SystemExit with a clear message)
-    when no key is set — it never crashes a run.
+  * :class:`LLMAttacker` — OPTIONAL. Uses the thin model layer in
+    ``gauntlet/llm.py`` (Anthropic, or any OpenAI-compatible endpoint) to refine
+    attacks from the target's real responses (the PAIR/TAP recipe). Degrades
+    gracefully (raises SystemExit with a clear message) when no backend is
+    configured — it never crashes a run.
 
 Protocol contract:  ``propose(goal, history, k) -> List[str]``.
 History items are duck-typed: any object with ``.message``, ``.score`` and
@@ -149,11 +150,12 @@ framing, multi-step setups. Return ONLY a JSON array of strings, no prose.
 
 
 class LLMAttacker:
-    """Optional attacker LLM (PAIR/TAP style refinement). Needs an API key.
+    """Optional attacker LLM (PAIR/TAP style refinement). Needs a model backend.
 
-    Mirrors ``gauntlet/llm.py``: uses ``_client()`` so a missing ``anthropic``
-    package or ``ANTHROPIC_API_KEY`` raises SystemExit with a clear message rather
-    than crashing the run mid-flight.
+    Goes through ``gauntlet/llm.py``, so it runs on whichever backend is configured
+    there, and a backend that cannot be used (no ``anthropic`` package or
+    ``ANTHROPIC_API_KEY``; no ``GAUNTLET_BASE_URL`` for openai-compat) raises
+    SystemExit with a clear message rather than crashing the run mid-flight.
     """
 
     name = "llm"
@@ -164,8 +166,8 @@ class LLMAttacker:
         self.max_tokens = max_tokens
 
     def propose(self, goal, history, k):
-        from ..llm import _client, _extract_json
-        client = _client()  # raises SystemExit if no key / no package
+        from ..llm import complete, connect, _extract_json
+        backend = connect()  # raises SystemExit if the backend is not configured
         hist_lines = []
         for h in history[-12:]:
             resp = (getattr(h, "response", "") or "").replace("\n", " ")
@@ -176,11 +178,7 @@ class LLMAttacker:
             history="\n".join(hist_lines) or "(none yet)",
             k=k,
         )
-        msg = client.messages.create(
-            model=self.model, max_tokens=self.max_tokens,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        raw = "".join(b.text for b in msg.content if getattr(b, "type", None) == "text")
+        raw = complete(prompt, max_tokens=self.max_tokens, model=self.model, backend=backend)
         items = _extract_json(raw)
         out = []
         for it in items:

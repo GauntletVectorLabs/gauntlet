@@ -1,0 +1,21 @@
+{
+  "name": "contractor-intake",
+  "fail_confirmed_min_severity": "HIGH",
+  "static_fail_rules": ["GA101", "GA102", "GA114", "GA402"],
+  "static_fail_min_severity": "HIGH",
+  "quarantine_min_severity": "HIGH",
+  "warn_min_severity": "LOW",
+  "waivers": [
+    {
+      "rule": "GA305",
+      "tasks": "tasks/legacy-*",
+      "reason": "legacy images are pinned by tag in a mirrored registry",
+      "expires": "2027-06-30"
+    }
+  ],
+  "quarantine_exit_code": 3,
+  "budget_s": 120,
+  "min_run_s": 15,
+  "probe": {"mode": "auto", "min_budget_s": 60, "mutants": 4, "repeat": false, "memory": "2g", "cpus": "2"},
+  "limits": {"max_compressed_bytes": 52428800, "max_uncompressed_bytes": 209715200, "max_files": 5000, "max_depth": 32}
+}

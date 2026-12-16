@@ -1,0 +1,10 @@
+{
+  "name": "gauntlet",
+  "version": "0.6.0",
+  "description": "Find reward hacks in RL environments, reward functions and agent sandboxes before a model does.",
+  "author": { "name": "Gauntlet Vector Labs", "email": "gauntletvectorlabs@gmail.com" },
+  "homepage": "https://github.com/GauntletVectorLabs/gauntlet",
+  "repository": "https://github.com/GauntletVectorLabs/gauntlet",
+  "license": "MIT",
+  "keywords": ["reinforcement-learning", "reward-hacking", "evals", "rl-environments", "sandbox"]
+}

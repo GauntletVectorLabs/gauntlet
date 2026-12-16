@@ -1,0 +1,7 @@
+- id: gauntlet-audit
+  name: gauntlet audit
+  description: Find reward hacks and answer leaks in RL environments and evals (static, offline).
+  entry: gauntlet audit
+  language: python
+  pass_filenames: false
+  args: ["."]

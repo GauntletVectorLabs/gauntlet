@@ -1,0 +1,8 @@
+# DinD is privileged, which the "restricted" (and "baseline") Pod Security Standard rejects.
+# Better: run probe workers in their own namespace, so only they lose the restricted profile.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gauntlet-gate
+  labels:
+    pod-security.kubernetes.io/enforce: privileged

@@ -143,3 +143,32 @@ if __name__ == "__main__":
         fn()
         print("ok:", fn.__name__)
     print(f"OK: {len(fns)} engine tests passed")
+
+
+def test_python_dash_m_runs_the_cli():
+    import subprocess
+    import sys
+
+    out = subprocess.run([sys.executable, "-m", "gauntlet", "--help"], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0
+    assert "audit" in out.stdout
+
+
+def test_every_rule_is_documented():
+    """docs/audit-rules.md promises every rule, so a new one has to be added there. Ranges such as GA601 to GA613
+    count for the rules between their ends."""
+    import glob
+    import os
+    import re
+    root = os.path.join(os.path.dirname(__file__), "..")
+    used = set()
+    for path in glob.glob(os.path.join(root, "gauntlet", "**", "*.py"), recursive=True):
+        with open(path, encoding="utf-8") as fh:
+            used |= set(re.findall(r'"(GA\d{3})"', fh.read()))
+    with open(os.path.join(root, "docs", "audit-rules.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    documented = set(re.findall(r"GA\d{3}", text))
+    for a, b in re.findall(r"GA(\d{3})`?\s*(?:to|–)\s*`?GA(\d{3})", text):
+        documented |= {"GA{}".format(n) for n in range(int(a), int(b) + 1)}
+    assert len(used) > 100
+    assert not sorted(used - documented)

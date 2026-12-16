@@ -1,0 +1,70 @@
+# Target: about 4 waiting jobs per worker. A static audit takes ~0.1-0.2 s, so this mostly
+# matters for probe mode, where one job can take most of the 120 s budget.
+# listName must match the queue's key prefix (default "gauntlet:gate:" + "pending").
+# minReplicaCount stays 1: workers also requeue expired leases and promote delayed retries.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: gauntlet-gate-worker
+  namespace: gauntlet-gate
+spec:
+  scaleTargetRef:
+    name: gauntlet-gate-worker
+  pollingInterval: 5
+  cooldownPeriod: 180
+  minReplicaCount: 1
+  maxReplicaCount: 20
+  fallback:                      # if Redis cannot be read, hold a safe size instead of scaling to 1
+    failureThreshold: 3
+    replicas: 4
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 180
+          policies:
+            - type: Pods
+              value: 2
+              periodSeconds: 60
+  triggers:
+    - type: redis
+      metadata:
+        address: gauntlet-gate-redis.gauntlet-gate.svc.cluster.local:6379
+        listName: "gauntlet:gate:pending"
+        listLength: "4"
+        activationListLength: "0"
+        databaseIndex: "0"
+      authenticationRef:
+        name: gauntlet-gate-redis-auth
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: gauntlet-gate-redis-auth
+  namespace: gauntlet-gate      # must be the namespace of the Secret it reads
+spec:
+  secretTargetRef:
+    - parameter: password
+      name: gauntlet-gate-secrets
+      key: REDIS_PASSWORD
+---
+# The KEDA operator polls Redis from its own namespace; let it through the Redis NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-from-keda
+  namespace: gauntlet-gate
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gauntlet-gate
+      app.kubernetes.io/component: redis
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: keda
+      ports:
+        - protocol: TCP
+          port: 6379

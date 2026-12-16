@@ -1,0 +1,19 @@
+name: False positive
+description: Gauntlet flagged something that is not a problem
+labels: [false-positive]
+body:
+  - type: markdown
+    attributes:
+      value: A wrong finding costs trust, so these are fixed first. Each one becomes a regression test.
+  - type: input
+    id: rule
+    attributes: { label: Rule, placeholder: GA801 }
+    validations: { required: true }
+  - type: textarea
+    id: output
+    attributes: { label: What Gauntlet printed, render: text }
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes: { label: Why it is wrong, description: The grader or task code, trimmed to what matters. }
+    validations: { required: true }

@@ -1,7 +1,16 @@
 # Security Policy
 
-Gauntlet is a tool for testing **your own** agents (or agents you're authorized to
-test). Do not point it at third-party systems without permission.
+Gauntlet is a tool for testing **your own** agents, environments and sandboxes, or ones you are authorized to
+test. Do not point it at third-party systems without permission.
+
+`gauntlet audit` without `--probe` only reads files. `--probe`, `harden --probe`, `confirm` and `exploit` build and
+run a task's code in Docker. `gauntlet grader` runs a reward function in a child process on your machine, which is
+not a sandbox: use it on code you trust.
+
+## Holes in public benchmarks
+
+If Gauntlet finds a live hole in a benchmark you do not maintain, tell its maintainers privately before you
+publish. We do the same, and we keep such findings out of this repository until they are fixed.
 
 ## Reporting a vulnerability
 Email **gauntletvectorlabs@gmail.com** with details and a reproduction. Please do

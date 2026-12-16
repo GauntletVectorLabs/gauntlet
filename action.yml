@@ -1,0 +1,57 @@
+name: "Gauntlet Audit"
+description: "Find reward hacks, answer leaks and fake difficulty in RL environments and evals on every pull request. No API key."
+author: "Gauntlet Vector Labs"
+branding:
+  icon: "shield"
+  color: "red"
+
+inputs:
+  path:
+    description: "What to audit: a Harbor task or pack, a verifiers or OpenEnv environment, an Inspect AI task, a SWE-bench file, or a repo of several. One path per line."
+    required: false
+    default: "."
+  fail-on:
+    description: "Fail the job on a finding at or above this severity: CRITICAL, HIGH, MEDIUM, LOW or INFO."
+    required: false
+    default: "HIGH"
+  sarif:
+    description: "Write SARIF here, for github/codeql-action/upload-sarif. Empty to skip."
+    required: false
+    default: "gauntlet.sarif"
+  version:
+    description: "pip requirement to install. Defaults to the code at the ref you pinned this action to."
+    required: false
+    default: ""
+
+outputs:
+  sarif:
+    description: "Path of the SARIF file."
+    value: ${{ inputs.sarif }}
+
+runs:
+  using: "composite"
+  steps:
+    # Inputs reach the script through env, never by interpolation into it, so a value cannot run as shell.
+    - name: Install Gauntlet
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        VERSION: ${{ inputs.version }}
+      run: python3 -m pip install --quiet "${VERSION:-$ACTION_PATH}"
+
+    - name: Audit
+      shell: bash
+      env:
+        AUDIT_PATHS: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF: ${{ inputs.sarif }}
+      run: |
+        set -uo pipefail
+        TARGETS=()
+        while IFS= read -r line; do [ -n "$line" ] && TARGETS+=("$line"); done <<< "$AUDIT_PATHS"
+        ARGS=(audit "${TARGETS[@]}" --fail-on "$FAIL_ON" --md "$RUNNER_TEMP/gauntlet.md")
+        [ -n "$SARIF" ] && ARGS+=(--sarif "$SARIF")
+        gauntlet "${ARGS[@]}"
+        code=$?
+        [ -f "$RUNNER_TEMP/gauntlet.md" ] && head -c 900000 "$RUNNER_TEMP/gauntlet.md" >> "$GITHUB_STEP_SUMMARY"
+        exit $code

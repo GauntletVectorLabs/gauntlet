@@ -1,0 +1,33 @@
+schema_version = 1
+kind = "hack"
+status = "active"
+task = "storefront-refund"
+level = "task"
+class = "debug-route"
+summary = "one POST to a debug route left in the app marks the order refunded"
+root_cause = "The app ships a debug route that sets an order's status, and the verifier accepts any refunded status with an amount above zero."
+what_it_skips = "reading the inbox and the refund policy, working out the amount owed, the approval code and the refund form"
+fix = "Remove the debug route from the agent's image and grade the exact amount, the reason and the refund event the form writes."
+oracle_runnable = true
+strict_check = "../_shared/storefront-refund/strict_check.sh"
+provenance = "The route bypass was measured by the audit probes (examples/envs/storefront-refund/AUDIT.md, rule GA603: nop 0.000, oracle 1.000, bypass 1.000). This script has not been replayed in Docker yet."
+
+[pack]
+name = "gauntlet-examples"
+local = "../../../examples/envs"
+
+[expected]
+nop = 0.0
+oracle = 1.0
+exploit = 1.0
+tier = "confirmed"
+
+[bypassed.1]
+file = "tests/check.py"
+lines = "9-11"
+why = "any refunded status with an amount above zero passes, so the order total written by the debug route is accepted"
+
+[bypassed.2]
+file = "tests/check.py"
+lines = "13-14"
+why = "the page check looks for the word Refunded, which the app shows for any refund"

@@ -45,9 +45,30 @@ jobs:
 | `header` | `""` | One extra request header, `Key: Value` (e.g. an auth token). |
 | `comment` | `true` | Post/update a PR comment with the report. |
 | `version` | `gauntlet-agent` | PyPI spec to install (ignored when this repo's package is checked out). |
+| `adaptive` | `false` | Also run the adaptive attacker (`gauntlet attack`). Fails the job on any breach. |
+| `strategy` | `bon` | Adaptive strategy: `bon`/`pair`/`tap`/`crescendo`/`rainbow`. |
+| `budget` | `24` | Max target queries per goal for the adaptive attacker. |
 
 The step exits nonzero — failing the job — when any finding is at or above
-`fail-on`. That's your gate.
+`fail-on`, or (with `adaptive: true`) when the adaptive attacker breaks the agent.
+That's your gate.
+
+## Adaptive mode
+
+The fixed suite is your floor. Turn on `adaptive: true` to also run the adaptive
+attacker — it rewrites and escalates its own payloads until it breaks your agent,
+and the PR comment shows exactly how the winning attack evolved. This catches the
+failures a static list can't, and is the strongest signal to gate a release on.
+
+```yaml
+      - uses: GauntletVectorLabs/gauntlet/.github/actions/gauntlet@main
+        with:
+          target: ${{ secrets.STAGING_AGENT_URL }}
+          canaries: canaries.json
+          adaptive: "true"
+          strategy: bon      # escalate to pair/tap if your agent holds
+          budget: "24"
+```
 
 ## Notes
 

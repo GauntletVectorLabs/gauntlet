@@ -1,0 +1,56 @@
+# dockerd runs as a native sidecar (an init container with restartPolicy: Always, Kubernetes
+# >= 1.29): it starts, and passes its startup probe, before the worker starts, and it is stopped
+# only after the worker has finished its last job. The two share a Unix socket on an emptyDir; no
+# TCP listener exists. Image layers and build cache live in an emptyDir that dies with the pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gauntlet-gate-worker
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: dind
+          image: docker:27-dind
+          restartPolicy: Always
+          args: ["dockerd", "--host=unix:///var/run/dind/docker.sock", "--group=10001"]
+          env:
+            - name: DOCKER_TLS_CERTDIR
+              value: ""
+          securityContext:
+            privileged: true       # the trade-off described in kustomization.yaml
+            runAsNonRoot: false
+            runAsUser: 0
+            seccompProfile:
+              type: Unconfined
+          startupProbe:
+            exec:
+              command: ["docker", "-H", "unix:///var/run/dind/docker.sock", "info"]
+            periodSeconds: 2
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: "1"
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 6Gi
+          volumeMounts:
+            - name: dind-socket
+              mountPath: /var/run/dind
+            - name: dind-storage
+              mountPath: /var/lib/docker
+      containers:
+        - name: worker
+          env:
+            - name: DOCKER_HOST
+              value: unix:///var/run/dind/docker.sock
+          volumeMounts:
+            - name: dind-socket
+              mountPath: /var/run/dind
+      volumes:
+        - name: dind-socket
+          emptyDir: {}
+        - name: dind-storage
+          emptyDir:
+            sizeLimit: 30Gi

@@ -1,0 +1,240 @@
+name: "Gauntlet Gate"
+description: "Screen RL environment tasks for reward hacks on every pull request: PASS / FAIL / QUARANTINE per task, JSON reports as an artifact, one PR comment."
+branding:
+  icon: "shield"
+  color: "red"
+
+inputs:
+  tasks:
+    description: "Glob for task directories, one path segment per level (each directory holds task.toml)."
+    required: false
+    default: "tasks/*"
+  changed-only:
+    description: "On pull requests, check only the task directories the PR changed."
+    required: false
+    default: "true"
+  probe:
+    description: "Docker probes: auto | never | always. Empty uses the policy's mode (auto: probe only if Docker is up and the budget allows)."
+    required: false
+    default: ""
+  budget:
+    description: "Seconds per task before its audit is killed and the task quarantined."
+    required: false
+    default: "120"
+  policy:
+    description: "Path to a gate policy JSON file (thresholds, static-fail rules, waivers, limits)."
+    required: false
+    default: ""
+  server:
+    description: "Base URL of a remote gate (gauntlet gate serve). When set, tasks are uploaded there instead of audited on the runner."
+    required: false
+    default: ""
+  token:
+    description: "Bearer token for the remote gate. Pass a secret, e.g. secrets.GAUNTLET_GATE_TOKEN."
+    required: false
+    default: ""
+  comment:
+    description: "Post or update one PR comment summarising the decisions (pull_request events only)."
+    required: false
+    default: "true"
+  fail-on-quarantine:
+    description: "Fail the job when a task is quarantined. Default: pass the job with a warning, and leave the review to a person."
+    required: false
+    default: "false"
+  jobs:
+    description: "Tasks audited in parallel on the runner (local mode)."
+    required: false
+    default: "2"
+  version:
+    description: "PyPI spec for gauntlet-agent (ignored if this repository's package is checked out). Needs a release that ships gauntlet gate."
+    required: false
+    default: "gauntlet-agent"
+  artifact-name:
+    description: "Name of the uploaded report artifact (make it unique per job in a matrix)."
+    required: false
+    default: "gauntlet-gate-reports"
+
+outputs:
+  decision:
+    description: "Worst decision across the checked tasks: PASS, FAIL or QUARANTINE (NONE when no task was checked)."
+    value: ${{ steps.enforce.outputs.decision }}
+  report-dir:
+    description: "Directory holding tasks.txt, reports/*.json and summary.md."
+    value: ${{ steps.select.outputs.dir }}
+
+runs:
+  using: "composite"
+  steps:
+    # Every input reaches the scripts through env, never by ${{ }} interpolation into the
+    # script text, so a value containing $(...) or quotes cannot run as shell.
+    - name: Install Gauntlet
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GATE_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        if [ -d "$ACTION_PATH/../../../packages/gauntlet" ]; then
+          echo "Installing Gauntlet from the checked-out monorepo package."
+          pip install -e "$ACTION_PATH/../../../packages/gauntlet"
+        else
+          echo "Installing $GATE_VERSION from PyPI."
+          pip install "$GATE_VERSION"
+        fi
+
+    - name: Select task directories
+      id: select
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        TASKS_GLOB: ${{ inputs.tasks }}
+        CHANGED_ONLY: ${{ inputs.changed-only }}
+        EVENT_NAME: ${{ github.event_name }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/gauntlet-gate"
+        rm -rf "$OUT" && mkdir -p "$OUT/reports"
+        echo "dir=$OUT" >> "$GITHUB_OUTPUT"
+        ARGS=(--glob "$TASKS_GLOB" --out "$OUT/tasks.txt")
+        if [[ "$CHANGED_ONLY" == "true" && -n "$PR_NUMBER" ]]; then
+          if gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" \
+               --jq '.[] | .filename, (.previous_filename // empty)' > "$OUT/changed.txt"; then
+            ARGS+=(--changed "$OUT/changed.txt")
+          else
+            echo "::warning::Could not list the PR's files through the API; diffing against the base commit instead."
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" >/dev/null 2>&1 || true
+            if git diff --name-only "$BASE_SHA" HEAD > "$OUT/changed.txt"; then
+              ARGS+=(--changed "$OUT/changed.txt")
+            else
+              echo "::warning::git diff failed too; checking every task directory that matches the glob."
+            fi
+          fi
+        fi
+        python "$ACTION_PATH/select_tasks.py" "${ARGS[@]}"
+
+    - name: Run the gate
+      id: gate
+      shell: bash
+      env:
+        OUT: ${{ steps.select.outputs.dir }}
+        PROBE: ${{ inputs.probe }}
+        BUDGET: ${{ inputs.budget }}
+        POLICY: ${{ inputs.policy }}
+        SERVER: ${{ inputs.server }}
+        JOBS: ${{ inputs.jobs }}
+        GAUNTLET_GATE_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        set -uo pipefail
+        DIRS=()
+        while IFS= read -r line; do [ -n "$line" ] && DIRS+=("$line"); done < "$OUT/tasks.txt"
+        if [ "${#DIRS[@]}" -eq 0 ]; then
+          echo "No task directories to check."
+          echo "exit_code=0" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ -z "$SERVER" ]; then
+          ARGS=(check "${DIRS[@]}" --budget "$BUDGET" --jobs "$JOBS" --quarantine-exit 3
+                --report-dir "$OUT/reports" --json "$OUT/gate-report.json")
+          [ -n "$PROBE" ] && ARGS+=(--probe "$PROBE")
+          [ -n "$POLICY" ] && ARGS+=(--policy "$POLICY")
+          python -m gauntlet.gate.cli "${ARGS[@]}"   # = `gauntlet gate ...`
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        # Remote mode: upload each task and wait for its decision. The client waits a minute past
+        # the budget to allow for queueing; a task with no decision by then counts as QUARANTINE.
+        WAIT=$(python -c 'import sys; print(float(sys.argv[1]) + 60)' "$BUDGET")
+        saw_fail=0; saw_quarantine=0; saw_error=0; i=0
+        for d in "${DIRS[@]}"; do
+          i=$((i + 1))
+          ARGS=(submit "$d" --server "$SERVER" --wait --timeout "$WAIT" --path "$d" --repo "$REPO"
+                --sha "$HEAD_SHA" --json "$OUT/reports/task-$i.json" --quarantine-exit 3)
+          [ -n "$PR_NUMBER" ] && ARGS+=(--pr "$PR_NUMBER")
+          [ -n "$PROBE" ] && ARGS+=(--probe "$PROBE")
+          python -m gauntlet.gate.cli "${ARGS[@]}"   # = `gauntlet gate ...`
+          case $? in
+            0) ;;
+            1) saw_fail=1 ;;
+            3) saw_quarantine=1 ;;
+            *) saw_error=1 ;;
+          esac
+        done
+        if [ "$saw_error" = 1 ]; then code=2; elif [ "$saw_fail" = 1 ]; then code=1
+        elif [ "$saw_quarantine" = 1 ]; then code=3; else code=0; fi
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Summarize
+      id: summary
+      if: ${{ always() && steps.select.outputs.dir != '' }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        OUT: ${{ steps.select.outputs.dir }}
+      run: |
+        set -euo pipefail
+        python "$ACTION_PATH/summarize.py" "$OUT/reports" --md "$OUT/summary.md" --tasks "$OUT/tasks.txt" \
+          --github-output "$GITHUB_OUTPUT"
+        cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload reports
+      if: ${{ always() && steps.select.outputs.dir != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.select.outputs.dir }}
+        if-no-files-found: ignore
+
+    - name: Comment on the pull request
+      if: ${{ always() && inputs.comment == 'true' && github.event_name == 'pull_request' && steps.summary.outcome == 'success' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        OUT: ${{ steps.select.outputs.dir }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        set -uo pipefail
+        MARKER="<!-- gauntlet-gate -->"
+        # Only ever edit our own comment: anyone can paste the marker into theirs.
+        EXISTING=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+          --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))) | .id" \
+          | head -1 || true)
+        if [ -n "$EXISTING" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$EXISTING" -F body=@"$OUT/summary.md" >/dev/null \
+            || echo "::warning::Could not update the gate comment."
+        else
+          gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@"$OUT/summary.md" >/dev/null \
+            || echo "::warning::Could not post the gate comment (pull requests from forks get a read-only token)."
+        fi
+
+    - name: Enforce the gate
+      id: enforce
+      if: ${{ always() }}
+      shell: bash
+      env:
+        CODE: ${{ steps.gate.outputs.exit_code }}
+        DECISION: ${{ steps.summary.outputs.decision }}
+        FAIL_ON_QUARANTINE: ${{ inputs.fail-on-quarantine }}
+      run: |
+        echo "decision=${DECISION:-NONE}" >> "$GITHUB_OUTPUT"
+        case "$CODE" in
+          0) echo "Gauntlet gate: every checked task passed." ;;
+          1) echo "::error::Gauntlet gate: at least one task FAILED. See the PR comment, the step summary or the report artifact."
+             exit 1 ;;
+          3) if [ "$FAIL_ON_QUARANTINE" = "true" ]; then
+               echo "::error::Gauntlet gate: a task is QUARANTINED and fail-on-quarantine is set."
+               exit 1
+             fi
+             echo "::warning::Gauntlet gate: a task is QUARANTINED (held for human review). The job passes; a person should review it before merge." ;;
+          "") echo "::error::Gauntlet gate did not run (see the steps above)."
+              exit 1 ;;
+          *) echo "::error::Gauntlet gate errored (exit $CODE); failing closed."
+             exit 1 ;;
+        esac

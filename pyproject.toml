@@ -4,21 +4,42 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gauntlet-agent"
-version = "0.2.0"
-description = "Break your agent before your users do. Adversarial stress-testing and regression suites for AI agents."
+version = "0.6.0"
+description = "Find reward hacks in RL environments, reward functions and agent sandboxes before your model does. Offline, no API key."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Rohan Pandey" }]
-keywords = ["ai", "agents", "llm", "evaluation", "red-team", "testing", "reliability", "ci"]
+keywords = ["reward-hacking", "rl-environments", "reinforcement-learning", "grpo", "rlvr", "evaluation", "benchmarks", "harbor", "verifiers", "openenv", "swe-bench", "inspect-ai", "agents", "sandbox", "red-team", "llm", "ci"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://rohan-pandey1729.github.io/gauntlet-site/"
+Source = "https://github.com/GauntletVectorLabs/gauntlet"
+Issues = "https://github.com/GauntletVectorLabs/gauntlet/issues"
+Paper = "https://rohan-pandey1729.github.io/gauntlet-site/publications.html"
 
 [project.optional-dependencies]
 llm = ["anthropic>=0.40"]
-dev = ["pytest>=7"]
+bench = ["matplotlib>=3.5"]
+gate = ["fastapi>=0.100", "uvicorn>=0.23", "redis>=4.2"]
+dev = ["pytest>=7", "jsonschema>=4.0", "httpx>=0.24"]
 
 [project.scripts]
 gauntlet = "gauntlet.cli:main"
 
 [tool.setuptools]
-packages = ["gauntlet", "gauntlet.attack"]
+packages = ["gauntlet", "gauntlet.attack", "gauntlet.audit", "gauntlet.gate", "gauntlet.grader", "gauntlet.sandbox"]
+
+[tool.setuptools.package-data]
+"gauntlet.gate" = ["schema/*.json"]

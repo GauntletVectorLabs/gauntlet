@@ -1,0 +1,28 @@
+# Public entry point. Only /v1 is routed: /healthz, /readyz and /metrics stay cluster-internal.
+# The body limit matches the gate's 50 MB upload cap; the timeouts cover /v1/audits/sync (120 s).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gauntlet-gate
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "180"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "180"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    # cert-manager.io/cluster-issuer: letsencrypt   # if you use cert-manager
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["gate.example.com"]
+      secretName: gauntlet-gate-tls
+  rules:
+    - host: gate.example.com
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: gauntlet-gate-api
+                port:
+                  name: http

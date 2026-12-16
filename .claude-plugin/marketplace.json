@@ -1,0 +1,12 @@
+{
+  "name": "gauntlet",
+  "owner": { "name": "Gauntlet Vector Labs", "email": "gauntletvectorlabs@gmail.com" },
+  "metadata": { "description": "Reward-hack checks for people who build RL environments and evals." },
+  "plugins": [
+    {
+      "name": "gauntlet",
+      "source": "./",
+      "description": "Find reward hacks in RL environments, reward functions and agent sandboxes before a model does."
+    }
+  ]
+}

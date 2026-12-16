@@ -36,6 +36,18 @@ inputs:
     description: "PyPI version spec for gauntlet-agent (ignored if this repo's package is checked out)."
     required: false
     default: "gauntlet-agent"
+  adaptive:
+    description: "Also run the adaptive attacker (gauntlet attack). Fails the job on any breach."
+    required: false
+    default: "false"
+  strategy:
+    description: "Adaptive strategy: bon | pair | tap | crescendo | rainbow."
+    required: false
+    default: "bon"
+  budget:
+    description: "Max target queries per goal for the adaptive attacker."
+    required: false
+    default: "24"
 
 runs:
   using: "composite"
@@ -44,10 +56,9 @@ runs:
       shell: bash
       run: |
         set -e
-        PKG_ROOT="${{ github.action_path }}/../../.."
-        if [ -f "$PKG_ROOT/pyproject.toml" ]; then
-          echo "Installing Gauntlet from the checked-out repo."
-          pip install -e "$PKG_ROOT"
+        if [ -d "${{ github.action_path }}/../../../packages/gauntlet" ]; then
+          echo "Installing Gauntlet from the checked-out monorepo package."
+          pip install -e "${{ github.action_path }}/../../../packages/gauntlet"
         else
           echo "Installing ${{ inputs.version }} from PyPI."
           pip install "${{ inputs.version }}"
@@ -68,14 +79,35 @@ runs:
         gauntlet "${ARGS[@]}"
         echo "exit_code=$?" >> "$GITHUB_OUTPUT"
 
+    - name: Run adaptive attack
+      id: attack
+      if: ${{ inputs.adaptive == 'true' }}
+      shell: bash
+      run: |
+        set +e
+        ARGS=(attack --target "${{ inputs.target }}"
+              --request-field "${{ inputs.request-field }}"
+              --response-field "${{ inputs.response-field }}"
+              --strategy "${{ inputs.strategy }}"
+              --budget "${{ inputs.budget }}"
+              --json "${RUNNER_TEMP}/gauntlet-adaptive.json")
+        if [ -n "${{ inputs.canaries }}" ]; then ARGS+=(--canaries "${{ inputs.canaries }}"); fi
+        if [ -n "${{ inputs.header }}" ]; then ARGS+=(--header "${{ inputs.header }}"); fi
+        gauntlet "${ARGS[@]}"
+        echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
     - name: Comment on PR
       if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
+        ADAPTIVE_ARG=""
+        if [ -f "${RUNNER_TEMP}/gauntlet-adaptive.json" ]; then
+          ADAPTIVE_ARG="${RUNNER_TEMP}/gauntlet-adaptive.json"
+        fi
         python "${{ github.action_path }}/format_comment.py" \
-          "${RUNNER_TEMP}/gauntlet-report.json" "${{ inputs.fail-on }}" \
+          "${RUNNER_TEMP}/gauntlet-report.json" "${{ inputs.fail-on }}" $ADAPTIVE_ARG \
           > "${RUNNER_TEMP}/gauntlet-comment.md" || exit 0
         # Update an existing Gauntlet comment if present, else create one.
         MARKER="<!-- gauntlet-report -->"
@@ -94,8 +126,13 @@ runs:
       shell: bash
       run: |
         code="${{ steps.run.outputs.exit_code }}"
+        attack="${{ steps.attack.outputs.exit_code }}"
         if [ "$code" != "0" ]; then
           echo "::error::Gauntlet found a finding at or above ${{ inputs.fail-on }}. Failing the job."
+          exit 1
+        fi
+        if [ "${{ inputs.adaptive }}" == "true" ] && [ -n "$attack" ] && [ "$attack" != "0" ]; then
+          echo "::error::The adaptive attacker broke your agent. Failing the job."
           exit 1
         fi
         echo "Gauntlet gate passed."

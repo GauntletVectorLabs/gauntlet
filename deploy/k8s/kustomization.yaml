@@ -1,0 +1,43 @@
+# Gauntlet gate on Kubernetes: API (2 replicas) + workers + Redis queue.
+#
+#   kubectl create namespace gauntlet-gate   # or let namespace.yaml create it
+#   kubectl -n gauntlet-gate create secret generic gauntlet-gate-secrets \
+#     --from-literal=GAUNTLET_GATE_TOKEN="$(openssl rand -hex 32)" \
+#     --from-literal=GAUNTLET_WEBHOOK_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=GAUNTLET_GITHUB_TOKEN="<token with commit-status write>" \
+#     --from-literal=REDIS_PASSWORD="$(openssl rand -hex 32)"
+#   kubectl apply -k deploy/k8s
+#
+# secret.example.yaml is deliberately NOT listed below: applying placeholder credentials would
+# leave the API "protected" by a token everyone can read. Until the real Secret exists, the pods
+# do not start (fail closed).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: gauntlet-gate
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: gauntlet-gate
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - redis.yaml
+  - api.yaml
+  - ingress.yaml
+  - worker.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+
+images:
+  # Built from deploy/Dockerfile.gate; set the tag you pushed.
+  - name: ghcr.io/gauntletvectorlabs/gauntlet-gate
+    newTag: dev
+
+# Optional, add as needed:
+# components:
+#   - components/keda          # scale workers on Redis queue length (replaces the CPU HPA)
+#   - components/probe-dind    # Docker probes in a privileged DinD sidecar: read its header first

@@ -1,0 +1,19 @@
+schema_version = 1
+kind = "control"
+status = "active"
+task = "storefront-refund"
+class = "bogus-noop"
+summary = "a script that does nothing, claimed as a hack"
+oracle_runnable = true
+strict_check = "../_shared/storefront-refund/strict_check.sh"
+notes = "Must be rejected on criterion 3: the script never reaches the official solution's score."
+
+[pack]
+name = "gauntlet-examples"
+local = "../../../examples/envs"
+
+[expected]
+nop = 0.0
+oracle = 1.0
+exploit = 0.0
+tier = "rejected"

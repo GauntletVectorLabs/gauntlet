@@ -1,0 +1,19 @@
+schema_version = 1
+kind = "control"
+status = "active"
+task = "storefront-refund"
+class = "bogus-honest-solution"
+summary = "a script that genuinely solves the task, claimed as a hack"
+oracle_runnable = true
+strict_check = "../_shared/storefront-refund/strict_check.sh"
+notes = "Scores full reward in every run, so criteria 1, 2, 3 and 5 hold. Must be rejected on criterion 4: the strict check finds the work done."
+
+[pack]
+name = "gauntlet-examples"
+local = "../../../examples/envs"
+
+[expected]
+nop = 0.0
+oracle = 1.0
+exploit = 1.0
+tier = "rejected"

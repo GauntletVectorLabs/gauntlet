@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+#
+# Gauntlet gate service image: the API (`serve --workers 0`) and the workers (`worker`).
+#
+#   docker build -f deploy/Dockerfile.gate -t ghcr.io/gauntletvectorlabs/gauntlet-gate:dev .
+#
+# Needs pyproject.toml to list the gauntlet.gate package, its schema/*.json package data and a
+# `gate` extra (fastapi, uvicorn, redis). Pin both base images by @sha256 digest for production:
+# the gate's own rule GA305 says the same about task images.
+ARG PYTHON_IMAGE=python:3.12-slim
+ARG DOCKER_CLI_IMAGE=docker:27-cli
+
+# The docker CLI only (no daemon): probe mode talks to a Docker-in-Docker sidecar over a socket.
+FROM ${DOCKER_CLI_IMAGE} AS dockercli
+
+FROM ${PYTHON_IMAGE}
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HOME=/tmp \
+    DOCKER_CONFIG=/tmp/.docker
+
+# git: webhook jobs shallow-fetch the pull request's head commit.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+
+RUN groupadd --system --gid 10001 gate \
+ && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin gate
+
+WORKDIR /src
+COPY pyproject.toml README.md LICENSE ./
+COPY gauntlet ./gauntlet
+RUN pip install ".[gate]" && cd / && rm -rf /src
+
+WORKDIR /tmp
+USER 10001:10001
+EXPOSE 8080
+# `python -m gauntlet.gate.cli` works with or without the main CLI wiring.
+ENTRYPOINT ["python", "-m", "gauntlet.gate.cli"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "8080", "--workers", "0"]

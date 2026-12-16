@@ -1,0 +1,140 @@
+# The HTTP API: validates uploads and webhooks, enqueues jobs, serves status, reports and metrics.
+# It never runs an audit and holds no GitHub token (only workers need one).
+apiVersion: v1
+kind: Service
+metadata:
+  name: gauntlet-gate-api
+  labels:
+    app.kubernetes.io/name: gauntlet-gate
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/name: gauntlet-gate
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gauntlet-gate-api
+  labels:
+    app.kubernetes.io/name: gauntlet-gate
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gauntlet-gate
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gauntlet-gate
+        app.kubernetes.io/component: api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 150   # lets /v1/audits/sync long-polls (<= 120 s) finish
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: gauntlet-gate
+              app.kubernetes.io/component: api
+      containers:
+        - name: api
+          image: ghcr.io/gauntletvectorlabs/gauntlet-gate
+          imagePullPolicy: IfNotPresent
+          args: ["serve", "--host", "0.0.0.0", "--port", "8080", "--workers", "0", "--log-level", "info"]
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: gauntlet-gate-config
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gauntlet-gate-secrets
+                  key: REDIS_PASSWORD
+            - name: GAUNTLET_GATE_QUEUE
+              value: redis://:$(REDIS_PASSWORD)@gauntlet-gate-redis:6379/0
+            - name: GAUNTLET_GATE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: gauntlet-gate-secrets
+                  key: GAUNTLET_GATE_TOKEN
+            - name: GAUNTLET_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: gauntlet-gate-secrets
+                  key: GAUNTLET_WEBHOOK_SECRET
+                  optional: true   # without it the webhook route answers 503
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz        # fails while Redis is unreachable: no traffic to a broken pod
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi          # uploads up to 50 MB are buffered in memory while being read
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: policy
+              mountPath: /etc/gauntlet-gate
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: policy
+          configMap:
+            name: gauntlet-gate-policy
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

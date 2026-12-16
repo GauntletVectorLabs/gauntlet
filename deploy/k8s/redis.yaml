@@ -1,0 +1,117 @@
+# The queue: one Redis primary with an append-only file on a persistent volume.
+#   noeviction   a full Redis must refuse new jobs, never silently drop queued ones
+#   appendonly   jobs survive a restart (fsync every second)
+# Uploaded tarballs live in Redis until judged (24 h TTL), so maxmemory bounds how many large
+# uploads can wait at once: ~768 MB / 50 MB = 15 worst-case uploads; typical tasks are far smaller.
+# Needs Redis >= 6.2 (LMOVE). Redis Cluster is not supported (the queue's Lua scripts touch
+# several keys); use Sentinel or a managed primary/replica service for HA.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gauntlet-gate-redis
+  labels:
+    app.kubernetes.io/name: gauntlet-gate
+    app.kubernetes.io/component: redis
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: gauntlet-gate
+    app.kubernetes.io/component: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gauntlet-gate-redis
+  labels:
+    app.kubernetes.io/name: gauntlet-gate
+    app.kubernetes.io/component: redis
+spec:
+  serviceName: gauntlet-gate-redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gauntlet-gate
+      app.kubernetes.io/component: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gauntlet-gate
+        app.kubernetes.io/component: redis
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          args:
+            - --appendonly
+            - "yes"
+            - --appendfsync
+            - everysec
+            - --save
+            - ""
+            - --maxmemory
+            - 768mb
+            - --maxmemory-policy
+            - noeviction
+            - --requirepass
+            - $(REDIS_PASSWORD)   # Redis rewrites its process title, so this does not show in ps
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gauntlet-gate-secrets
+                  key: REDIS_PASSWORD
+            - name: REDISCLI_AUTH          # read by redis-cli in the probes below
+              valueFrom:
+                secretKeyRef:
+                  name: gauntlet-gate-secrets
+                  key: REDIS_PASSWORD
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -h 127.0.0.1 ping | grep -q PONG"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -h 127.0.0.1 ping | grep -q PONG"]
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

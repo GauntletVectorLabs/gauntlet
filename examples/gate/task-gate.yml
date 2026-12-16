@@ -1,0 +1,62 @@
+# Example consumer workflow for the Gauntlet Gate action.
+# Copy to .github/workflows/task-gate.yml in the repository that holds your RL tasks.
+#
+# Contractors open pull requests that add or change task directories under tasks/. Every PR gets a
+# PASS / FAIL / QUARANTINE decision per changed task, one PR comment, a step summary and a report
+# artifact. FAIL fails the check; QUARANTINE passes it with a warning so a reviewer can decide.
+name: task-gate
+
+on:
+  pull_request:          # not pull_request_target: the gate reads untrusted files
+    paths: ["tasks/**"]
+
+permissions:
+  contents: read
+  pull-requests: write   # the PR comment; the gate itself only reads
+
+concurrency:
+  group: task-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Static gate on the runner: no Docker, about a tenth of a second per task.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: gate
+        uses: GauntletVectorLabs/gauntlet/.github/actions/gauntlet-gate@main
+        with:
+          tasks: "tasks/*"
+          changed-only: "true"
+          probe: never
+          budget: "120"
+          policy: examples/gate/policy.json   # point at your own policy file
+          fail-on-quarantine: "false"
+      - run: echo "gate decision ${{ steps.gate.outputs.decision }}"
+
+  # Optional: send tasks to a gate service instead (gauntlet gate serve, or the Kubernetes
+  # deployment in deploy/k8s), which can run Docker probes in an isolated
+  # cluster. Enable by defining the repository variable GAUNTLET_GATE_SERVER and the secret
+  # GAUNTLET_GATE_TOKEN.
+  remote-gate:
+    if: ${{ vars.GAUNTLET_GATE_SERVER != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: GauntletVectorLabs/gauntlet/.github/actions/gauntlet-gate@main
+        with:
+          tasks: "tasks/*"
+          server: ${{ vars.GAUNTLET_GATE_SERVER }}
+          token: ${{ secrets.GAUNTLET_GATE_TOKEN }}
+          budget: "120"
+          comment: "false"           # the static job above already comments
+          artifact-name: gauntlet-gate-remote-reports

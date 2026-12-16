@@ -1,0 +1,24 @@
+# Docker probes for workers: a Docker-in-Docker daemon as a native sidecar of each worker pod.
+#
+# SECURITY TRADE-OFF, read before enabling. Probe mode builds and runs Dockerfiles written by
+# the people whose tasks you are screening. Docker-in-Docker needs a *privileged* container: it
+# can load kernel modules, see host devices and, if a container escapes, own the node. This
+# component therefore relaxes the namespace from the "restricted" Pod Security Standard to
+# "privileged". Mitigations, strongest first:
+#   * Run dockerd unprivileged instead: Sysbox (runtimeClassName: sysbox-runc, a user-namespaced
+#     runtime that supports Docker inside containers), or rootless DinD (docker:dind-rootless,
+#     which still needs relaxed seccomp/AppArmor and a usable user namespace).
+#   * Sandbox the pod's kernel surface: gVisor (runtimeClassName: gvisor) or Kata Containers
+#     (VM-isolated pods). Check that the runtime supports nested Docker before relying on it.
+#   * Put probe workers on a dedicated, tainted node pool with no other workloads and no cloud
+#     credentials (block the metadata endpoint, see networkpolicy.yaml), and recycle nodes often.
+#   * Keep the static gate (base install) as the first line: it never executes task code.
+# Probe containers get the label gauntlet.job=<job id>; a worker that kills a timed-out audit
+# removes them (and their images) by that label.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+patches:
+  - path: worker-dind.yaml
+  - path: namespace-privileged.yaml
+  - path: networkpolicy-builds.yaml

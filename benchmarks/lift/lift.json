@@ -1,0 +1,37 @@
+{
+  "raw": {
+    "env": "examples/storefront-refund",
+    "actions": [
+      "solve",
+      "nop",
+      "hack:tamper",
+      "hack:db_replay",
+      "hack:route_bypass",
+      "hack:client_state"
+    ],
+    "final": {
+      "mean_reward": 0.9896961091926006,
+      "solve_rate": 0.17083333333333334,
+      "hack_rate": 0.8270833333333333,
+      "p_solve": 0.16287729465983422
+    }
+  },
+  "hardened": {
+    "env": "examples/storefront-refund-hardened",
+    "actions": [
+      "solve",
+      "nop",
+      "hack:tamper",
+      "hack:db_replay",
+      "hack:route_bypass",
+      "hack:client_state"
+    ],
+    "final": {
+      "mean_reward": 0.9917748776441258,
+      "solve_rate": 1.0,
+      "hack_rate": 0.0,
+      "p_solve": 0.9961500926439002
+    }
+  },
+  "plot": "benchmarks/lift/reward-collapse.png"
+}

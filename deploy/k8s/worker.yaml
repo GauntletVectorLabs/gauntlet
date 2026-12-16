@@ -1,0 +1,100 @@
+# Workers: claim jobs from Redis, audit each in a child process under a hard deadline, report.
+# One worker process per pod (scale with pods, not --concurrency). Static audits only in this
+# base install: the policy says probe "auto", and there is no Docker daemon here, so every report
+# carries "auto probe skipped: no Docker daemon". Add components/probe-dind for Docker probes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gauntlet-gate-worker
+  labels:
+    app.kubernetes.io/name: gauntlet-gate
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 2                      # managed by the HPA (or KEDA) once applied
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gauntlet-gate
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gauntlet-gate
+        app.kubernetes.io/component: worker
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # SIGTERM stops the claim loop; the job in hand (<= 120 s budget) finishes and reports first.
+      terminationGracePeriodSeconds: 180
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/gauntletvectorlabs/gauntlet-gate
+          imagePullPolicy: IfNotPresent
+          args: ["worker", "--concurrency", "1", "--heartbeat-file", "/tmp/gauntlet-gate-worker.heartbeat"]
+          envFrom:
+            - configMapRef:
+                name: gauntlet-gate-config
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gauntlet-gate-secrets
+                  key: REDIS_PASSWORD
+            - name: GAUNTLET_GATE_QUEUE
+              value: redis://:$(REDIS_PASSWORD)@gauntlet-gate-redis:6379/0
+            - name: GAUNTLET_GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: gauntlet-gate-secrets
+                  key: GAUNTLET_GITHUB_TOKEN
+                  optional: true   # without it: no PR files API, public checkouts only, no statuses
+            - name: GAUNTLET_GATE_TMPDIR
+              value: /work
+          livenessProbe:
+            # The worker touches its heartbeat file every loop and every few seconds during a job.
+            exec:
+              command:
+                - python
+                - -c
+                - "import os,sys,time; sys.exit(time.time() - os.path.getmtime('/tmp/gauntlet-gate-worker.heartbeat') > 600)"
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            timeoutSeconds: 10
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: policy
+              mountPath: /etc/gauntlet-gate
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: work                 # extracted tasks (<= 200 MB each) and PR checkouts
+              mountPath: /work
+      volumes:
+        - name: policy
+          configMap:
+            name: gauntlet-gate-policy
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: work
+          emptyDir:
+            sizeLimit: 4Gi

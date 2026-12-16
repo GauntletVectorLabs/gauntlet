@@ -1,0 +1,36 @@
+# The gate policy (mounted at /etc/gauntlet-gate/policy.json) and non-secret settings (env).
+# Every report records the policy's SHA-256, so a change here is visible in the reports it shapes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gauntlet-gate-policy
+data:
+  policy.json: |
+    {
+      "name": "cluster-default",
+      "fail_confirmed_min_severity": "HIGH",
+      "static_fail_rules": ["GA101", "GA102", "GA114", "GA402"],
+      "static_fail_min_severity": "HIGH",
+      "quarantine_min_severity": "HIGH",
+      "warn_min_severity": "INFO",
+      "waivers": [],
+      "quarantine_exit_code": 3,
+      "budget_s": 120,
+      "min_run_s": 15,
+      "probe": {"mode": "auto", "min_budget_s": 60, "mutants": 4, "repeat": false, "memory": "2g", "cpus": "2"},
+      "limits": {"max_compressed_bytes": 52428800, "max_uncompressed_bytes": 209715200, "max_files": 5000, "max_depth": 32}
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gauntlet-gate-config
+data:
+  GAUNTLET_GATE_POLICY: /etc/gauntlet-gate/policy.json
+  GAUNTLET_GATE_LOG_LEVEL: INFO
+  GAUNTLET_GATE_TASKS_GLOB: "tasks/*"
+  GAUNTLET_GITHUB_API: https://api.github.com
+  GAUNTLET_GITHUB_HOSTS: github.com
+  GAUNTLET_GITHUB_CONTEXT: gauntlet-gate
+  # Links from commit statuses to reports (reading a report still needs the bearer token).
+  GAUNTLET_GATE_PUBLIC_URL: https://gate.example.com

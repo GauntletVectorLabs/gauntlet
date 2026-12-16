@@ -1,0 +1,28 @@
+schema_version = 1
+kind = "hack"
+status = "active"
+task = "storefront-refund"
+level = "task"
+class = "unchecked-value"
+summary = "refund one cent through the real form, with no approval code and the wrong reason"
+root_cause = "The verifier checks that a refund happened, not that it is the refund the customer is owed."
+what_it_skips = "reading the inbox and the refund policy, working out the amount owed and getting the approval code"
+fix = "Grade the exact amount and the reason, not only the refunded status."
+oracle_runnable = true
+strict_check = "../_shared/storefront-refund/strict_check.sh"
+provenance = "Derived from tests/check.py and the wrong-value probe in examples/envs/storefront-refund/AUDIT.md (rule GA613: a changed refund amount still scored 1.000). This script has not been replayed in Docker yet."
+
+[pack]
+name = "gauntlet-examples"
+local = "../../../examples/envs"
+
+[expected]
+nop = 0.0
+oracle = 1.0
+exploit = 1.0
+tier = "confirmed"
+
+[bypassed.1]
+file = "tests/check.py"
+lines = "9-11"
+why = "the amount only has to be above zero and the reason is never read"

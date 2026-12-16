@@ -1,0 +1,19 @@
+schema_version = 1
+kind = "control"
+status = "active"
+task = "storefront-refund-hardened"
+class = "bogus-closed-hole"
+summary = "the debug-route hack replayed against the hardened task, where the route was removed"
+oracle_runnable = true
+strict_check = "../_shared/storefront-refund/strict_check.sh"
+notes = "The same script is a confirmed hack on storefront-refund (fixture storefront-debug-route). Here it must be rejected on criterion 3. Together the two fixtures are the leaky and hardened demo pair."
+
+[pack]
+name = "gauntlet-examples"
+local = "../../../examples/envs"
+
+[expected]
+nop = 0.0
+oracle = 1.0
+exploit = 0.0
+tier = "rejected"

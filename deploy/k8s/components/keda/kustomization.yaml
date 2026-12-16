@@ -1,0 +1,10 @@
+# Scale workers on Redis queue length with KEDA (needs KEDA >= 2.12 installed in the cluster).
+# Replaces the base CPU HPA: KEDA creates and owns its own HPA for the worker Deployment.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - scaledobject.yaml
+
+patches:
+  - path: delete-cpu-hpa.yaml

@@ -1,0 +1,23 @@
+# Voluntary disruptions (node drains, upgrades) keep one API pod serving and take workers down
+# one at a time; a drained worker finishes its current job within terminationGracePeriodSeconds.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gauntlet-gate-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gauntlet-gate
+      app.kubernetes.io/component: api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gauntlet-gate-worker
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gauntlet-gate
+      app.kubernetes.io/component: worker
