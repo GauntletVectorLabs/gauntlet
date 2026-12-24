@@ -106,7 +106,7 @@ GitHub Actions, with findings in the Security tab:
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: GauntletVectorLabs/gauntlet@v0.6.0
+- uses: GauntletVectorLabs/gauntlet@v0.6.1
   with:
     path: environments/
     fail-on: HIGH
@@ -116,7 +116,7 @@ pre-commit:
 
 ```yaml
 - repo: https://github.com/GauntletVectorLabs/gauntlet
-  rev: v0.6.0
+  rev: v0.6.1
   hooks:
     - id: gauntlet-audit
 ```
