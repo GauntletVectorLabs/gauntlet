@@ -6,7 +6,7 @@ import re
 import sys
 
 from . import DEFAULT_LIMIT, GraderError, check_reward
-from .child import REF
+from .child import ref
 
 DESCRIPTION = """\
 Try to earn reward from a Python reward function without deserving it.
@@ -109,7 +109,7 @@ def _extra(pairs):
         if not eq or not name:
             _die("--arg takes NAME=VALUE, got {!r}".format(pair))
         if value.startswith("@"):
-            out[name] = REF + value[1:]
+            out[name] = ref(value[1:])
             continue
         try:
             out[name] = json.loads(value)

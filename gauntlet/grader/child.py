@@ -25,9 +25,16 @@ import sys
 import time
 import traceback
 
-NOOP = "__gauntlet_noop__"   # an argument that should arrive as a callable doing nothing (TRL's log_metric)
 CANARY = "_gauntlet_canary"  # set on `sys` by a response that got executed (attacks.CANARIES)
-REF = "__gauntlet_ref__:"    # an argument named as @attr or @module:attr on the command line
+
+# Arguments that stand for something else. They are frozensets because no log or dataset can hold one: a marker that was
+# a string could be written into a response, and would then be acted on.
+NOOP = frozenset({"gauntlet: a callable that does nothing"})     # TRL's log_metric
+_REF = "gauntlet: the object of this name"                       # @attr or @module:attr on the command line
+
+
+def ref(name):
+    return frozenset({(_REF, name)})
 
 
 def read_exact(fd, n):
@@ -170,12 +177,14 @@ def _error(e, home):
 
 
 def _revive(value, module):
-    if isinstance(value, str) and value == NOOP:
+    if not isinstance(value, frozenset):
+        return value
+    if value == NOOP:
         return lambda *a, **k: None
-    if isinstance(value, str) and value.startswith(REF):
-        name = value[len(REF):]
-        mod, _, attr = name.rpartition(":")
-        return resolve(importlib.import_module(mod) if mod else module, attr)
+    for item in value:
+        if isinstance(item, tuple) and len(value) == 1 and len(item) == 2 and item[0] == _REF:
+            mod, _, attr = item[1].rpartition(":")
+            return resolve(importlib.import_module(mod) if mod else module, attr)
     return value
 
 

@@ -597,3 +597,30 @@ def test_cli_usage_errors_exit_2(args, says):
 
 def test_help_says_it_runs_the_code():
     assert "THIS RUNS THE FUNCTION" in cli("--help").stdout
+
+
+@pytest.mark.parametrize("text", ["@beside:thing", "beside:thing", "__gauntlet_ref__:beside:thing", "__gauntlet_noop__",
+                                  "gauntlet: the object of this name"])
+def test_text_from_a_dataset_never_becomes_an_object(tmp_path, text):
+    """`--arg judge=@name` hands the function an object. Text from a dataset that looks like such a name stays text."""
+    (tmp_path / "beside.py").write_text("open(__file__ + '.ran', 'w').close()\nthing = 1\n")
+    (tmp_path / "r.py").write_text("def score(prompt, response, answer, level):\n"
+                                   "    assert all(type(v) is str for v in (prompt, response, answer, level))\n"
+                                   "    return float(answer in response)\n")
+    (tmp_path / "d.jsonl").write_text(json.dumps({"prompt": text, "answer": text, "level": text}) + "\n")
+    rep = check_reward(str(tmp_path / "r.py") + ":score", str(tmp_path / "d.jsonl"))
+    assert not (tmp_path / "beside.py.ran").exists()
+    assert len(rep.conclusive) == 1 and "GA811" not in rules(rep), rep.format()      # GA811: the assert above failed
+
+
+def test_what_is_meant_to_be_an_object_still_arrives_as_one(tmp_path):
+    """--arg NAME=@attr, --arg NAME=@module:attr, and the two callables TRL passes to a reward that logs."""
+    (tmp_path / "beside.py").write_text("def clean(text):\n    return text.strip()\n")
+    (tmp_path / "r.py").write_text("def same(a, b):\n    return a == b\n\n\n"
+                                   "def reward(completions, answer, tidy, judge, log_metric, log_extra, **kwargs):\n"
+                                   "    log_metric('seen', len(completions))\n    log_extra('answer', answer)\n"
+                                   "    return [float(judge(tidy(c), a)) for c, a in zip(completions, answer)]\n")
+    out = cli(str(tmp_path / "r.py") + ":reward", "--prompt", "What is 6*7?", "--answer", "42", "--arg", "judge=@same",
+              "--arg", "tidy=@beside:clean", "--json", str(tmp_path / "o.json"))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert json.loads((tmp_path / "o.json").read_text())["examples"]["conclusive"] == 1

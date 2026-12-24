@@ -1,6 +1,6 @@
 """Gauntlet: break your agent before your users do."""
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 from .adversaries import Probe, builtin_probes  # noqa: F401
 from .runner import run_suite, Result  # noqa: F401

@@ -79,7 +79,7 @@ def sarif_log(groups, version=None, origin=None):
     run = {
         "tool": {"driver": {
             "name": "gauntlet audit", "version": version, "semanticVersion": version,
-            "informationUri": "https://gauntletvectorlabs.com",
+            "informationUri": "https://github.com/GauntletVectorLabs/gauntlet",
             "rules": [{
                 "id": r, "shortDescription": {"text": rules[r].title}, "help": {"text": rules[r].fix},
                 "defaultConfiguration": {"level": LEVEL.get(rules[r].severity, "warning")},

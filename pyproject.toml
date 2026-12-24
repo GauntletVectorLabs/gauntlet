@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gauntlet-agent"
-version = "0.6.0"
+version = "0.6.1"
 description = "Find reward hacks in RL environments, reward functions and agent sandboxes before your model does. Offline, no API key."
 readme = "README.md"
 requires-python = ">=3.9"

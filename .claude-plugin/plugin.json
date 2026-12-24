@@ -1,6 +1,6 @@
 {
   "name": "gauntlet",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Find reward hacks in RL environments, reward functions and agent sandboxes before a model does.",
   "author": { "name": "Gauntlet Vector Labs", "email": "gauntletvectorlabs@gmail.com" },
   "homepage": "https://github.com/GauntletVectorLabs/gauntlet",
