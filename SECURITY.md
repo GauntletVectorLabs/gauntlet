@@ -19,8 +19,9 @@ business days.
 
 ## Scope
 - The open-source engine (`gauntlet/`, this repo).
-- The `--llm` mode sends probe/response text to the configured model provider; no
-  data leaves your machine unless you opt into `--llm`.
+- `--llm`, `audit --redteam` and `exploit` send text to the model you set up. `exploit` sends
+  the instruction, `tests/` and `environment/`, never `solution/`. Without them no data leaves
+  your machine.
 
 ## Note
 The bundled `examples/sample_agent.py` and `benchmark/agents.py` are
