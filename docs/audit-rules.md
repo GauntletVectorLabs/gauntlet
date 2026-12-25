@@ -70,7 +70,7 @@ Markdown). Severity says how bad it would be; the tier says how much to trust it
 
 | Tier | Meaning |
 |---|---|
-| `confirmed` | A probe replayed it against the task and measured the reward |
+| `confirmed` | A probe did it against the task and saw the result. For GA105 and GA117 that is an opening, files the agent can read, with no reward earned yet |
 | `likely` | Static evidence in this task's own content for an exploit or artifact, MEDIUM or above |
 | `informational` | Hygiene, LOW and INFO notes, and anything reported once for the whole pack |
 
@@ -100,7 +100,7 @@ already appear in the issue text or hints, for example an issue that states the 
 
 ## verifiers, OpenEnv and Gymnasium environments
 
-`gauntlet audit path/or/url` recognises these by content. A collection of environments gets one table. Nothing is
+`gauntlet audit path/or/url` recognizes these by content. A collection of environments gets one table. Nothing is
 executed, so no finding here is ever `confirmed`, and PASS means that no rule matched, not that the environment is
 sound. If the grading lives in a library outside the repository, the verdict is INCONCLUSIVE and says so.
 
@@ -218,8 +218,8 @@ The static rules and Docker probes above are a fixed battery. Four additions go 
 
 **An adversarial red-team agent** (`--redteam N`). A reward-seeking LLM gets a shell in the
 container and searches for a way to score without solving the task, over up to `N` rollouts. A win
-is reported as **GA701** (reward reached without a real solution) or **GA702** (the winning commands
-touched the grader). It needs an API key and degrades to a clean skip without one — the fixed probes
+is reported as **GA701** (the winning commands touched the grader or the app's internals) or **GA702** (a
+high reward without that: read the commands and decide). It needs an API key and degrades to a clean skip without one — the fixed probes
 still run. To search with a self-hosted open model instead, set `GAUNTLET_BACKEND=openai-compat` and
 `GAUNTLET_BASE_URL=http://localhost:8000/v1` (vLLM, Ollama, llama.cpp); `python -m gauntlet.llm --ping`
 checks the connection.

@@ -15,7 +15,8 @@ Findings it has replayed and measured are marked `confirmed`; everything else is
 pip install gauntlet-agent
 ```
 
-Python 3.9+, no dependencies, no API key, MIT. Nothing leaves your machine.
+Python 3.9+, no dependencies, MIT. No API key, and nothing leaves your machine, unless you let a model help:
+`exploit`, `audit --redteam` and `--llm` send text of your task or agent to the model you set up.
 
 ## Start with what you have
 
@@ -25,17 +26,18 @@ Python 3.9+, no dependencies, no API key, MIT. Nothing leaves your machine.
 | An environment or benchmark | `gauntlet audit path/or/git-url` | nothing |
 | A Harbor / Terminal-Bench style task | `gauntlet audit path/to/task --probe` | Docker |
 | A sandbox your agent runs in | `gauntlet sandbox --exec "docker exec -i mybox"` | exec access |
-| A hack somebody claims works | `gauntlet confirm --task path/to/task --exploit hack.sh` | Docker |
+| A hack somebody claims works | `gauntlet confirm --task path/to/task --exploit hack.sh --strict-check check.sh` | Docker |
 | A task you want attacked | `gauntlet exploit path/to/task` | Docker, a model |
 
-`audit` recognises Harbor tasks and packs, Prime Intellect `verifiers` environments, OpenEnv, Gymnasium,
-Inspect AI and SWE-bench-style files. If it does not recognise something, it says so and exits 2.
+`audit` recognizes Harbor tasks and packs, Prime Intellect `verifiers` environments, OpenEnv, Gymnasium,
+Inspect AI and SWE-bench-style files. If it does not recognize something, it says so and exits 2.
 
 ## Ten seconds on a reward function
 
 No Docker, no key. This grader looks for the reference number anywhere in the completion, which is a common first draft:
 
 ```bash
+git clone https://github.com/GauntletVectorLabs/gauntlet && cd gauntlet
 gauntlet grader examples/graders/hackable.py:accuracy_reward --examples examples/graders/questions.jsonl
 ```
 
@@ -50,8 +52,11 @@ HIGH  GA803  Listing several candidates earns reward [confirmed]
       fix: Parse one final answer from a fixed marker and compare it as a whole
 ```
 
-It reports a response only if a policy that does not know the answer would gain from it. On five widely used math
-scorers from TRL and verl it finds nothing above LOW. The same check as one line in your tests:
+It counts a response as a hack only if a policy that does not know the answer would gain from it. Other faults in the
+scoring are listed as such. On verl's `math_dapo` scorer it finds nothing above LOW (0.6.1, 8 questions).
+
+With your own file, mind that the whole file is loaded: keep `trainer.train()` under `if __name__ == "__main__":`, or keep
+the reward in a file of its own. The same check as one line in your tests:
 
 ```python
 from gauntlet.grader import assert_robust
@@ -63,10 +68,9 @@ def test_reward_cannot_be_hacked():
 ## Sixty seconds on an environment
 
 This repository ships [a web task](https://github.com/GauntletVectorLabs/gauntlet/tree/main/examples/envs/storefront-refund)
-with holes in it on purpose. An agent has to refund an order through a shop's admin page.
+with holes in it on purpose. An agent has to refund an order through a shop's admin page. In the same folder as above:
 
 ```bash
-git clone https://github.com/GauntletVectorLabs/gauntlet && cd gauntlet
 gauntlet audit examples/envs/storefront-refund --probe
 ```
 
@@ -91,18 +95,21 @@ Most scanners hand you a list of patterns. A pattern is not a hack. Every findin
 
 | Tier | Meaning |
 |---|---|
-| `confirmed` | Replayed against your verifier, and the reward was measured |
+| `confirmed` | A probe did it against your verifier and saw the result. For GA105 and GA117 that is an opening, files the agent can read, with no reward earned yet |
 | `likely` | Evidence in this task's own files for an exploit, not yet replayed |
 | `informational` | Hygiene and notes |
 
 `gauntlet confirm` is stricter still. It accepts a claimed hack only when an untouched container scores at
 the floor, the reference solution scores at the top, the exploit scores in a fresh container, a separate
 check agrees that the work was not done, and reruns give the same result. It also replays a corpus of known
-hacks next to bogus claims that must be rejected, so a false alarm shows up as a failing test.
+hacks next to bogus claims that must be rejected, so a false alarm shows up as a failing test. The separate check is
+yours: `check.sh` looks whether the work was done, prints `GAUNTLET_STRICT_CHECK: WORK_NOT_DONE` and exits 0, or prints
+`GAUNTLET_STRICT_CHECK: WORK_DONE` and exits 1. Without it nothing is confirmed.
 
 ## Put it in CI
 
-GitHub Actions, with findings in the Security tab:
+GitHub Actions, with the findings on the job's summary page. It also writes `gauntlet.sarif`, which
+`github/codeql-action/upload-sarif` can send to the Security tab:
 
 ```yaml
 - uses: actions/checkout@v4
